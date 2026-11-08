@@ -1,1 +1,70 @@
+name: Build Android
 
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26b
+
+      - name: Install Qt for Android (and the desktop host tools)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: linux
+          target: android
+          arch: android_arm64_v8a
+          extra: '--autodesktop'
+          cache: true
+
+      - name: Prepare Android package (manifest with app icon + icon resources)
+        run: |
+          set -e
+          mkdir -p android-pkg
+          cp -r android/res android-pkg/res
+          TEMPLATE="$(find "$QT_ROOT_DIR" -path '*templates/AndroidManifest.xml' | head -1)"
+          if [ -n "$TEMPLATE" ]; then
+            echo "Using manifest template: $TEMPLATE"
+            cp "$TEMPLATE" android-pkg/AndroidManifest.xml
+            grep -q 'android:icon' android-pkg/AndroidManifest.xml || \
+              sed -i 's|<application\b|<application android:icon="@mipmap/ic_launcher"|' android-pkg/AndroidManifest.xml
+          else
+            echo "Manifest template not found; using Qt's default manifest"
+          fi
+
+      - name: Configure
+        run: |
+          QT_HOST="$(dirname "$QT_ROOT_DIR")/gcc_64"
+          echo "Qt (android): $QT_ROOT_DIR"
+          echo "Qt (host):    $QT_HOST"
+          "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build-android -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DQT_HOST_PATH="$QT_HOST" \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            -DANDROID_NDK_ROOT="${{ steps.ndk.outputs.ndk-path }}" \
+            -DANDROID_PACKAGE_DIR="$PWD/android-pkg"
+
+      - name: Build APK
+        run: cmake --build build-android --target apk
+
+      - name: List APK files
+        run: find build-android -name '*.apk' -exec ls -la {} \;
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Calculator-Android
+          path: build-android/**/*.apk
