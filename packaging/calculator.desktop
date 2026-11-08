@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+GenericName=Calculator
+Comment=Simple scientific-notation calculator
+Exec=calculator
+Icon=calculator
+Terminal=false
+Categories=Utility;Calculator;
