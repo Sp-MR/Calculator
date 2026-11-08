@@ -10,6 +10,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Find project folder (the one containing CMakeLists.txt)
+        shell: pwsh
+        run: |
+          $cm = Get-ChildItem -Recurse -Filter CMakeLists.txt | Select-Object -First 1
+          if (-not $cm) {
+            Write-Host "ERROR: CMakeLists.txt was not found anywhere in this repository. Upload it."
+            Get-ChildItem -Recurse -Name | Select-Object -First 60
+            exit 1
+          }
+          Write-Host "Project folder: $($cm.DirectoryName)"
+          "SRC_DIR=$($cm.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
@@ -17,8 +29,9 @@ jobs:
           cache: true
 
       - name: Configure and build
+        shell: pwsh
         run: |
-          cmake -S calculator -B build
+          cmake -S "$env:SRC_DIR" -B build
           cmake --build build --config Release
 
       - name: Run engine tests
