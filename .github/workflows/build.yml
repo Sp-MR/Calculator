@@ -18,7 +18,7 @@ jobs:
 
       - name: Configure and build
         run: |
-          cmake -S . -B build
+          cmake -S calculator -B build
           cmake --build build --config Release
 
       - name: Run engine tests
