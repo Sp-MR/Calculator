@@ -6,6 +6,7 @@
 #include <QFontDatabase>
 #include <QGridLayout>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPushButton>
 #include <QResizeEvent>
@@ -15,6 +16,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <vector>
@@ -68,6 +70,7 @@ public:
         setWindowTitle(QStringLiteral("Calculator"));
         resize(420, 640);
         setMinimumSize(300, 460);
+        setFocusPolicy(Qt::StrongFocus);  // ให้หน้าต่างรับการกดแป้นพิมพ์ (ปุ่มบนจอไม่แย่งโฟกัส)
 
         setStyleSheet(QStringLiteral(
                           "#root { background-color: %1; }"
@@ -134,6 +137,51 @@ protected:
     void resizeEvent(QResizeEvent* event) override {
         QWidget::resizeEvent(event);
         updateFonts();  // ปรับขนาดตัวอักษรตามขนาดหน้าต่าง
+    }
+
+    // แป้นพิมพ์:  0-9 + - * / . ( ) % ^   พิมพ์ลงจอ
+    //             x          = คูณ        r = รากที่สอง (√)
+    //             Enter / =  = คำนวณ      Backspace = ลบทีละตัว     Esc / Delete = ล้างทั้งหมด
+    void keyPressEvent(QKeyEvent* event) override {
+        switch (event->key()) {
+            case Qt::Key_Return:
+            case Qt::Key_Enter:
+            case Qt::Key_Equal:
+                model_.equal();
+                refreshDisplay();
+                return;
+            case Qt::Key_Backspace:
+                model_.backspace();
+                refreshDisplay();
+                return;
+            case Qt::Key_Escape:
+            case Qt::Key_Delete:
+                model_.clear();
+                refreshDisplay();
+                return;
+            default:
+                break;
+        }
+
+        bool handled = false;
+        const QString text = event->text();
+        for (const QChar qc : text) {
+            const char c = qc.toLatin1();  // 0 ถ้าไม่ใช่ตัวอักษร Latin-1
+            if (c == 0) continue;
+            if (std::strchr("0123456789+-*/.()%^", c) != nullptr) {
+                model_.press(std::string(1, c));
+                handled = true;
+            } else if (c == 'x' || c == 'X') {
+                model_.press("*");
+                handled = true;
+            } else if (c == 'r' || c == 'R') {
+                model_.squareRoot();
+                handled = true;
+            }
+        }
+
+        if (handled) refreshDisplay();
+        else QWidget::keyPressEvent(event);
     }
 
 private:
