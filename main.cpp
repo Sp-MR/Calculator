@@ -5,9 +5,15 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QGridLayout>
+#include <QColor>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QPainter>
+#include <QPen>
+#include <QPixmap>
+#include <QPointF>
+#include <QPolygonF>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QSize>
@@ -41,6 +47,34 @@ QIcon makeAppIcon() {
         icon.addFile(QStringLiteral(":/icons/icon-%1.png").arg(size), QSize(size, size));
     return icon;
 }
+
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+// ไอคอนปุ่มลบ (ลูกศรกรอบมีกากบาท) วาดเองด้วยโค้ด ไม่พึ่งฟอนต์
+// เพราะฟอนต์บนมือถือไม่มีสัญลักษณ์ ⌫ จึงขึ้นเป็นสี่เหลี่ยม
+QIcon makeBackspaceIcon(int size, qreal dpr) {
+    const int physical = std::max(1, static_cast<int>(size * dpr));
+    QPixmap pixmap(physical, physical);
+    pixmap.setDevicePixelRatio(dpr);
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    QPen pen(QColor(Qt::white), size * 0.07, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+
+    const qreal s = size;
+    QPolygonF key;
+    key << QPointF(0.10 * s, 0.50 * s) << QPointF(0.30 * s, 0.20 * s) << QPointF(0.90 * s, 0.20 * s)
+        << QPointF(0.90 * s, 0.80 * s) << QPointF(0.30 * s, 0.80 * s);
+    painter.drawPolygon(key);
+    painter.drawLine(QPointF(0.46 * s, 0.38 * s), QPointF(0.70 * s, 0.62 * s));
+    painter.drawLine(QPointF(0.70 * s, 0.38 * s), QPointF(0.46 * s, 0.62 * s));
+    painter.end();
+
+    return QIcon(pixmap);
+}
+#endif
 
 // แปลงผลลัพธ์เป็น HTML: สัญกรณ์วิทยาศาสตร์ใช้ <sup> จึงไม่ขึ้นกับว่าฟอนต์มีตัวยกหรือไม่
 QString toHtml(const calc::Display& d) {
@@ -102,7 +136,12 @@ public:
         };
         addButton(QStringLiteral("clear"), 1, 0, 2, [this]() { model_.clear(); });
         addButton(QStringLiteral("√"), 1, 2, 1, [this]() { model_.squareRoot(); });
+        // ปุ่มลบ: มือถือใช้ ← (ฟอนต์ไม่มี ⌫ จึงขึ้นเป็นสี่เหลี่ยม) ส่วนคอมพิวเตอร์ใช้ ⌫ เหมือนเดิม
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+        addButton(QStringLiteral("←"), 1, 3, 1, [this]() { model_.backspace(); });
+#else
         addButton(QStringLiteral("⌫"), 1, 3, 1, [this]() { model_.backspace(); });
+#endif
 
         addButton(QStringLiteral("("), 2, 0, 1, press("("));
         addButton(QStringLiteral(")"), 2, 1, 1, press(")"));
@@ -188,9 +227,10 @@ private:
     calc::Model model_;
     QLabel* display_ = nullptr;
     std::vector<QPushButton*> buttons_;
+    QPushButton* backspaceButton_ = nullptr;  // ใช้เฉพาะบนมือถือ
     QFont baseFont_;
 
-    void addButton(const QString& text, int row, int col, int span, std::function<void()> action) {
+    QPushButton* addButton(const QString& text, int row, int col, int span, std::function<void()> action) {
         auto* button = new QPushButton(text, this);
         button->setFocusPolicy(Qt::NoFocus);
         button->setCursor(Qt::PointingHandCursor);
@@ -202,6 +242,7 @@ private:
         });
         grid()->addWidget(button, row, col, 1, span);
         buttons_.push_back(button);
+        return button;
     }
 
     QGridLayout* grid() const { return static_cast<QGridLayout*>(layout()); }
@@ -215,6 +256,13 @@ private:
         QFont font = baseFont_;
         font.setPixelSize(fontPixelSize());
         for (QPushButton* button : buttons_) button->setFont(font);
+#if defined(Q_OS_ANDROID) || defined(Q_OS_IOS)
+        if (backspaceButton_ != nullptr) {
+            const int iconSize = fontPixelSize() * 13 / 10;  // ขนาดไอคอนตามขนาดตัวอักษร
+            backspaceButton_->setIcon(makeBackspaceIcon(iconSize, devicePixelRatioF()));
+            backspaceButton_->setIconSize(QSize(iconSize, iconSize));
+        }
+#endif
         refreshDisplay();
     }
 
